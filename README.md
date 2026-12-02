@@ -1,18 +1,49 @@
 # Secret Handoff
 
-A reusable Windows application that gives a user-approved program locally entered secrets and returns the program's useful results to its caller.
+**Secret Handoff lets an AI coding agent run a command that needs an API key, token, or password without the agent ever being given the value.** The agent names the secrets and the program it wants to run. You type the values into a masked local Windows dialog that shows the exact executable, arguments, and working directory, then approve or cancel. Only that newly started process receives the values, as environment variables. Its stdout and stderr return to the agent unchanged.
 
-An agent supplies the executable, arguments, working directory, and secret names. You enter values in a masked local dialog and approve the invocation. The program receives the values in its environment. Its stdout and stderr return unchanged to the agent, including credentials or data deliberately retrieved by the approved operation.
+This avoids the usual workarounds: pasting keys into chat, setting them in the agent's shell, keeping them in `.env` files the agent can read, or storing them in user-wide environment variables. It works with any CLI, SDK-based script, or executable and with any secret provider, and it stores nothing.
 
-The recipient may be a CLI, an SDK-based script, or another executable. No provider is built into the launcher. The entered access secret and the returned result are different things; the launcher itself neither prints nor stores the entered secret.
+![Secret Handoff approval dialog showing the program, working directory, separate arguments, and two masked secret fields](docs/images/approval-dialog.png)
 
-## Current contract
+## Why?
 
-The owner's clarified scope is in [PRODUCT-CONTRACT.md](PRODUCT-CONTRACT.md). The October 29, 2026 scope reset replaces mandatory supervision and discarded output. Earlier architecture and test records are retained under [docs/history](docs/history), not as current instructions.
+Coding agents such as Codex or Claude Code increasingly run CLIs and scripts on your behalf. Many of those commands need credentials. The common options all expose the value to the agent or to more places than necessary:
 
-The direct target is awaited without a fixed runtime limit. The window closes automatically when it finishes. Local Stop or closing the running window stops only that direct target. Descendants manage their own lifetime; stopping the agent or terminating the launcher does not guarantee task cancellation. Independent requests may run concurrently.
+| Workaround | Problem |
+| --- | --- |
+| Paste the key into chat | It becomes part of the conversation transcript and model context. |
+| `$env:KEY = '...'` / `export KEY=...` in the agent's shell | The agent sees the command, and the value can end up in logs or shell history. |
+| `.env` file in the project | The agent can read it, and it can be committed by mistake. |
+| Persistent user or system environment variable | Every process you start inherits it. |
 
-The receiving program is trusted. It can disclose its input, and its output may contain sensitive data. The launcher is not an isolation boundary against malicious recipients or sufficiently privileged same-user programs. Clipboard history and OS memory copies are outside its control.
+With Secret Handoff, the value goes from your keyboard into the one process you approved. Vault CLIs such as `op run`, `doppler run`, or `aws-vault exec` are tied to their provider; Secret Handoff is provider-independent and can also be used to hand such a CLI its own access token.
+
+## Use cases
+
+- Let an agent run a cloud, Git hosting, or package registry CLI that reads a token from an environment variable.
+- Start a Python or Node.js script that uses an SDK with an API key.
+- Let an agent retrieve a credential it needs for an authorized task through a password manager CLI (a 1Password CLI handoff has been tested).
+
+## Features
+
+- Local approval dialog showing the executable, each argument separately, the working directory, and the requested secret names.
+- Masked input; values are preserved exactly and never placed in command arguments, request metadata, or launcher diagnostics.
+- Secrets are passed only to the new process's environment, together with a documented allowlist of ordinary runtime variables. The caller's and user/system environments are not modified; nothing is persisted.
+- No shell evaluation or PATH lookup: explicit executable path, separate arguments.
+- Target stdout and stderr pass through unchanged, with documented launcher exit codes.
+- Cancel before approval starts nothing; local Stop ends the direct target. Independent requests can run concurrently.
+- Per-user installer or portable ZIP, plus an instruction-only agent skill.
+
+## Install
+
+Download `SecretHandoff-<version>-win-x64-Setup.exe` (per-user installer) or the portable ZIP from the [latest release](https://github.com/JustUndef/secret-handoff/releases/latest) and verify it against `SHA256SUMS.txt`. Packages are unsigned, so Windows may show an unknown publisher or SmartScreen warning. Details are in [RELEASING.md](RELEASING.md). Windows 11 x64 is the supported baseline; release packages include .NET.
+
+## Limits
+
+The receiving program is trusted. It can disclose its input, and its output may contain sensitive data. The launcher is not an isolation boundary against malicious recipients or sufficiently privileged same-user programs. Clipboard history and OS memory copies are outside its control. The entered access secret and the returned result are different things; the launcher itself neither prints nor stores the entered secret.
+
+The direct target is awaited without a fixed runtime limit. The window closes automatically when it finishes. Local Stop or closing the running window stops only that direct target. Descendants manage their own lifetime; stopping the agent or terminating the launcher does not guarantee task cancellation.
 
 ## Direct use
 
@@ -33,13 +64,17 @@ The target receives ordinary runtime configuration (documented in [ARCHITECTURE.
 
 ## Agent skill
 
-Install the [description-only skill](skills/secret-handoff/SKILL.md) separately following its [setup instructions](skills/secret-handoff/references/setup.md). The EXE contains the application behavior; no runtime module or request file is needed. Skill discovery and application installation are separate.
+Install the [description-only skill](skills/secret-handoff/SKILL.md) separately following its [setup instructions](skills/secret-handoff/references/setup.md). For Claude Code, copy the `skills/secret-handoff` folder to `~/.claude/skills/secret-handoff`. The EXE contains the application behavior; no runtime module or request file is needed. Skill discovery and application installation are separate.
+
+## Current contract
+
+The owner's clarified scope is in [PRODUCT-CONTRACT.md](PRODUCT-CONTRACT.md). The October 29, 2026 scope reset replaces mandatory supervision and discarded output. Earlier architecture and test records are retained under [docs/history](docs/history), not as current instructions.
 
 ## Build and test
 
 The core workflow passed human-assisted synthetic handoff and preapproval cancellation checks on October 30, 2026. Masking and recipient visibility were confirmed locally. The revised automated suite, packaged integration tests, and silent installer/update checks also passed; see [TESTING.md](TESTING.md) for evidence and limits. Older installations must be updated or replaced by a reviewed portable build before using output passthrough.
 
-Windows 11 x64 and the .NET SDK selected by global.json are the supported development baseline. Release packages include .NET; portable ZIP and per-user installer instructions are in [RELEASING.md](RELEASING.md).
+Windows 11 x64 and the .NET SDK selected by global.json are the supported development baseline. Portable ZIP and per-user installer instructions are in [RELEASING.md](RELEASING.md).
 
 ```powershell
 .\scripts\Build-Prototype.ps1
